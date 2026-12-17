@@ -2,20 +2,18 @@ package com.qais.routeplanner;
 
 import javax.swing.SwingUtilities;
 import java.awt.GraphicsEnvironment;
-import java.util.Arrays;
-import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Set;
 import java.util.Locale;
 import java.util.Optional;
 
-/** Entry point for both headless CLI routing and the Java Swing application.
- * Selects the appropriate interface using supplied arguments and display availability.
- */
 public final class Main {
     private Main() { }
 
     public static void main(String[] args) {
         try {
-            if (args.length == 0 || Arrays.asList(args).contains("--gui")) {
+            if (args.length == 0 || (args.length == 1 && args[0].equals("--gui"))) {
                 if (GraphicsEnvironment.isHeadless()) {
                     System.out.println("No graphical display found. Use --help for CLI commands.");
                 } else {
@@ -24,19 +22,19 @@ public final class Main {
                 return;
             }
             CityGraph city = DemoCity.build();
-            List<String> parameters = Arrays.asList(args);
-            if (parameters.contains("--help")) {
+            if (args.length == 1 && args[0].equals("--help")) {
                 help();
                 return;
             }
-            if (parameters.contains("--list")) {
+            if (args.length == 1 && args[0].equals("--list")) {
                 city.locations().forEach(place -> System.out.println("• " + place.name()));
                 return;
             }
-            String from = getArg(parameters, "--from", "Downtown");
-            String to = getArg(parameters, "--to", "University");
-            String mode = getArg(parameters, "--mode", "shortest").toLowerCase(Locale.ROOT);
-            double budget = Double.parseDouble(getArg(parameters, "--risk-budget", "8"));
+            Map<String, String> options = parseOptions(args);
+            String from = options.getOrDefault("--from", "Downtown");
+            String to = options.getOrDefault("--to", "University");
+            String mode = options.getOrDefault("--mode", "shortest").toLowerCase(Locale.ROOT);
+            double budget = Double.parseDouble(options.getOrDefault("--risk-budget", "8"));
             RouteEngine engine = new RouteEngine(city);
             Optional<Route> route = switch (mode) {
                 case "shortest" -> engine.shortest(from, to);
@@ -52,13 +50,20 @@ public final class Main {
         }
     }
 
-    private static String getArg(List<String> args, String flag, String fallback) {
-        int at = args.indexOf(flag);
-        if (at == -1) return fallback;
-        if (at + 1 >= args.size() || args.get(at + 1).startsWith("--")) {
-            throw new IllegalArgumentException("Missing value for " + flag);
+    static Map<String, String> parseOptions(String[] args) {
+        Set<String> flags = Set.of("--from", "--to", "--mode", "--risk-budget");
+        Map<String, String> options = new HashMap<>();
+        for (int i = 0; i < args.length; i += 2) {
+            String flag = args[i];
+            if (!flags.contains(flag)) throw new IllegalArgumentException("Unknown option: " + flag);
+            if (i + 1 == args.length || args[i + 1].startsWith("--")) {
+                throw new IllegalArgumentException("Missing value for " + flag);
+            }
+            if (options.put(flag, args[i + 1]) != null) {
+                throw new IllegalArgumentException("Duplicate option: " + flag);
+            }
         }
-        return args.get(at + 1);
+        return options;
     }
 
     private static void help() {

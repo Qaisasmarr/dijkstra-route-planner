@@ -20,9 +20,6 @@ import java.awt.Font;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Interactive Swing window for choosing endpoints, routing modes, and risk budgets.
- * It delegates path calculations to the route engine and displays results on the map.
- */
 public final class RoutePlannerWindow extends JFrame {
     private final CityGraph graph = DemoCity.build();
     private final RouteEngine engine = new RouteEngine(graph);
@@ -65,12 +62,18 @@ public final class RoutePlannerWindow extends JFrame {
         controls.add(end);
         controls.add(new JLabel("Optimize"));
         controls.add(mode);
-        controls.add(new JLabel("Risk limit"));
-        controls.add(budget);
+        controls.setAlignmentX(LEFT_ALIGNMENT);
+        top.add(controls);
+
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 4));
+        actions.setBackground(Color.WHITE);
+        actions.setAlignmentX(LEFT_ALIGNMENT);
+        actions.add(new JLabel("Risk limit"));
+        actions.add(budget);
         JButton go = new JButton("Find route");
         go.addActionListener(event -> updateRoute());
-        controls.add(go);
-        top.add(controls);
+        actions.add(go);
+        top.add(actions);
         add(top, BorderLayout.NORTH);
 
         JScrollPane view = new JScrollPane(map);
@@ -97,6 +100,15 @@ public final class RoutePlannerWindow extends JFrame {
     private void updateRoute() {
         String from = (String) start.getSelectedItem();
         String to = (String) end.getSelectedItem();
+        if (budget.isEnabled()) {
+            try {
+                budget.commitEdit();
+            } catch (java.text.ParseException error) {
+                map.setRoute(null);
+                result.setText("Enter a risk limit between 0 and 100.");
+                return;
+            }
+        }
         var found = switch (mode.getSelectedIndex()) {
             case 1 -> engine.safest(from, to);
             case 2 -> engine.withinRiskBudget(from, to, ((Number) budget.getValue()).doubleValue());

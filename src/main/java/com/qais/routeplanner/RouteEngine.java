@@ -11,11 +11,7 @@ import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.function.ToDoubleFunction;
 
-/** Routes through the graph using priority-queue Dijkstra searches.
- * Risk-constrained routing applies a LARAC-style approximation and checks the budget.
- */
 public final class RouteEngine {
-    private static final double EPS = 1e-9;
     private static final int MAX_LARAC_ITERATIONS = 200;
     private final CityGraph graph;
 
@@ -33,21 +29,16 @@ public final class RouteEngine {
         return dijkstra(source, destination, Road::risk);
     }
 
-    /**
-     * LARAC (Lagrangian Relaxation based Aggregated Cost) approximation.
-     * The objective is minimum distance subject to sum of risk <= budget.
-     * LARAC uses two Dijkstra routes as bounds and repeats Dijkstra with a
-     * blended distance + lambda*risk edge cost. Returns a feasible path, but
-     * is not guaranteed to find the globally optimal constrained path.
-     */
+    // LARAC keeps one route on each side of the budget. The feasible one
+    // is our fallback if changing the risk penalty stops improving the route.
     public Optional<Route> withinRiskBudget(String source, String destination, double budget) {
         if (!Double.isFinite(budget) || budget < 0) {
             throw new IllegalArgumentException("Risk budget must be a finite nonnegative number");
         }
         Optional<Route> direct = shortest(source, destination);
-        if (direct.isEmpty() || direct.get().totalRisk() <= budget + EPS) return direct;
+        if (direct.isEmpty() || direct.get().totalRisk() <= budget) return direct;
         Optional<Route> leastRisk = safest(source, destination);
-        if (leastRisk.isEmpty() || leastRisk.get().totalRisk() > budget + EPS) return Optional.empty();
+        if (leastRisk.isEmpty() || leastRisk.get().totalRisk() > budget) return Optional.empty();
 
         Route infeasible = direct.get();
         Route feasible = leastRisk.get();
@@ -56,16 +47,16 @@ public final class RouteEngine {
         seen.add(feasible.stops());
         for (int i = 0; i < MAX_LARAC_ITERATIONS; i++) {
             double denominator = infeasible.totalRisk() - feasible.totalRisk();
-            if (denominator <= EPS) break;
-            double lambda = (feasible.distanceKm() - infeasible.distanceKm()) / denominator;
-            if (lambda < 0) lambda = 0;
-            final double penalty = lambda;
+            if (denominator <= 0) break;
+            // At this penalty the two routes have equal weighted cost.
+            double penalty = (feasible.distanceKm() - infeasible.distanceKm()) / denominator;
+            if (!Double.isFinite(penalty) || penalty <= 0) break;
             Optional<Route> next = dijkstra(source, destination, road -> road.distanceKm() + penalty * road.risk());
             if (next.isEmpty()) break;
             Route candidate = next.get();
             if (!seen.add(candidate.stops())) break;
-            if (candidate.totalRisk() <= budget + EPS) {
-                if (candidate.distanceKm() < feasible.distanceKm() - EPS) feasible = candidate;
+            if (candidate.totalRisk() <= budget) {
+                if (candidate.distanceKm() < feasible.distanceKm()) feasible = candidate;
             } else {
                 infeasible = candidate;
             }
@@ -86,7 +77,6 @@ public final class RouteEngine {
         graph.requireLocation(destination);
         if (source.equals(destination)) return Optional.of(new Route(List.of(source), 0, 0));
         Map<String, Double> distances = new HashMap<>();
-        Map<String, String> parent = new HashMap<>();
         Map<String, Road> previousRoad = new HashMap<>();
         PriorityQueue<QueueItem> queue = new PriorityQueue<>();
         Set<String> visited = new HashSet<>();
@@ -104,15 +94,18 @@ public final class RouteEngine {
                     throw new IllegalArgumentException("Dijkstra requires finite, nonnegative edge weights");
                 }
                 double newCost = current.cost() + weight;
-                if (!visited.contains(neighbor) && newCost + EPS < distances.getOrDefault(neighbor, Double.POSITIVE_INFINITY)) {
+                if (!visited.contains(neighbor) && newCost < distances.getOrDefault(neighbor, Double.POSITIVE_INFINITY)) {
                     distances.put(neighbor, newCost);
-                    parent.put(neighbor, current.name());
                     previousRoad.put(neighbor, road);
                     queue.add(new QueueItem(neighbor, newCost, order++));
                 }
             }
         }
         if (!distances.containsKey(destination)) return Optional.empty();
+        return Optional.of(reconstruct(source, destination, previousRoad));
+    }
+
+    private Route reconstruct(String source, String destination, Map<String, Road> previousRoad) {
         List<String> nodes = new ArrayList<>();
         double totalDistance = 0;
         double totalRisk = 0;
@@ -122,10 +115,10 @@ public final class RouteEngine {
             Road road = previousRoad.get(node);
             totalDistance += road.distanceKm();
             totalRisk += road.risk();
-            node = parent.get(node);
+            node = road.other(node);
         }
         nodes.add(source);
         Collections.reverse(nodes);
-        return Optional.of(new Route(nodes, totalDistance, totalRisk));
+        return new Route(nodes, totalDistance, totalRisk);
     }
 }

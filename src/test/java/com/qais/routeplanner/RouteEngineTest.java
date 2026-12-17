@@ -2,9 +2,6 @@ package com.qais.routeplanner;
 
 import java.util.List;
 
-/** Dependency-free Java 17 assertions for route engine behavior.
- * Covers direct routes, constrained alternatives, disconnected maps, and invalid data.
- */
 public final class RouteEngineTest {
     private static int checks = 0;
     private RouteEngineTest() { }
@@ -19,6 +16,9 @@ public final class RouteEngineTest {
         rejectsUnknownLocationAndNegativeWeights();
         detectsZeroRiskPath();
         demoMapOffersValidRoutes();
+        checkBudgetBoundary();
+        checkSmallDistanceDifference();
+        checkCommandOptions();
         System.out.println("PASS — " + checks + " checks");
     }
 
@@ -107,6 +107,29 @@ public final class RouteEngineTest {
         assertTrue(budgetRoute.totalRisk() <= 6 + 1e-9, "demo route respects risk budget");
         assertEquals("Downtown", budgetRoute.stops().get(0), "route begins at source");
         assertEquals("University", budgetRoute.stops().get(budgetRoute.stops().size() - 1), "route ends at target");
+    }
+
+    private static void checkBudgetBoundary() {
+        RouteEngine engine = new RouteEngine(DemoCity.build());
+        assertTrue(engine.withinRiskBudget("Downtown", "University", 5).isPresent(), "exact budget");
+        assertTrue(engine.withinRiskBudget("Downtown", "University", Math.nextDown(5.0)).isEmpty(),
+                "just below minimum risk");
+    }
+
+    private static void checkSmallDistanceDifference() {
+        CityGraph graph = new CityGraph().addLocation("A", 0, 0).addLocation("B", 1, 0)
+                .addLocation("C", 2, 0).addRoad("A", "C", 2.0000000005, 0)
+                .addRoad("A", "B", 1, 0).addRoad("B", "C", 1, 0);
+        Route route = new RouteEngine(graph).shortest("A", "C").orElseThrow();
+        assertEquals(List.of("A", "B", "C"), route.stops(), "small improvement still counts");
+    }
+
+    private static void checkCommandOptions() {
+        assertThrows(() -> Main.parseOptions(new String[]{"--form", "Hospital"}), "typo");
+        assertThrows(() -> Main.parseOptions(new String[]{"--from", "--to", "Park"}), "missing value");
+        assertThrows(() -> Main.parseOptions(new String[]{"--to", "Park", "--to", "Museum"}), "duplicate");
+        assertEquals("Old Port", Main.parseOptions(new String[]{"--from", "Old Port"}).get("--from"),
+                "location with spaces");
     }
 
     private static void assertNear(double expected, double actual, String description) {

@@ -1,8 +1,6 @@
 package com.qais.routeplanner;
 
-/** A named location on the fictional city map.
- * Canvas coordinates control rendering positions, not shortest-path distances.
- */
+// Coordinates are for drawing only. Road distances come from the graph.
 public record Location(String name, int x, int y) {
     public Location {
         if (name == null || name.isBlank()) {

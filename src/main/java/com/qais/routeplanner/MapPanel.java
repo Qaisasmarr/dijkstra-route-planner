@@ -8,13 +8,8 @@ import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 
-/** Swing map renderer for roads, neighborhoods, and highlighted route stops.
- * Drawing stays separate from the routing calculations performed by RouteEngine.
- */
 public final class MapPanel extends JPanel {
     private static final Color BG = new Color(247, 249, 252);
     private static final Color ROAD = new Color(194, 203, 214);
@@ -34,10 +29,6 @@ public final class MapPanel extends JPanel {
         repaint();
     }
 
-    private String roadKey(String a, String b) {
-        return a.compareTo(b) < 0 ? a + "|" + b : b + "|" + a;
-    }
-
     @Override
     protected void paintComponent(Graphics g) {
         super.paintComponent(g);
@@ -49,14 +40,6 @@ public final class MapPanel extends JPanel {
             canvas.translate((getWidth() - 850 * scale) / 2, (getHeight() - 530 * scale) / 2);
             canvas.scale(scale, scale);
 
-            Set<String> selectedRoads = new HashSet<>();
-            if (route != null) {
-                List<String> stops = route.stops();
-                for (int i = 0; i + 1 < stops.size(); i++) {
-                    selectedRoads.add(roadKey(stops.get(i), stops.get(i + 1)));
-                }
-            }
-
             canvas.setStroke(new BasicStroke(9, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
             canvas.setColor(ROAD);
             for (Road road : graph.roads()) {
@@ -67,10 +50,11 @@ public final class MapPanel extends JPanel {
 
             canvas.setStroke(new BasicStroke(10, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
             canvas.setColor(HIGHLIGHT);
-            for (Road road : graph.roads()) {
-                if (selectedRoads.contains(roadKey(road.from(), road.to()))) {
-                    Location a = graph.location(road.from());
-                    Location b = graph.location(road.to());
+            if (route != null) {
+                List<String> stops = route.stops();
+                for (int i = 1; i < stops.size(); i++) {
+                    Location a = graph.location(stops.get(i - 1));
+                    Location b = graph.location(stops.get(i));
                     canvas.drawLine(a.x(), a.y(), b.x(), b.y());
                 }
             }
